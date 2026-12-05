@@ -17,7 +17,11 @@ const devLivePoints = {
         res.setHeader('Content-Type', 'application/json')
         res.end(JSON.stringify(data))
       }
-      handler(req, res)
+      try {
+        await handler(req, res)
+      } catch {
+        res.status(500).json({ error: 'live-points failed' })
+      }
     })
   },
 }
