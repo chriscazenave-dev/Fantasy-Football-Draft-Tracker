@@ -31,3 +31,14 @@ export async function fetchLivePoints(players, { season, week } = {}) {
   if (!res.ok) throw new Error(data?.error || 'Could not load live points.')
   return data // { season, week, scoring, points }
 }
+
+export async function fetchSeasonPoints(players, weeks) {
+  const res = await fetch('/api/live-points', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ players, weeks }),
+  })
+  const data = await res.json().catch(() => null)
+  if (!res.ok || !data?.weeks) throw new Error(data?.error || 'Could not load season points.')
+  return data // { season, currentWeek, scoring, weeks: { [week]: { [playerName]: pts } } }
+}

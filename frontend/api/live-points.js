@@ -80,6 +80,41 @@ export default async function handler(req, res) {
   }
 
   try {
+    // Multi-week mode (Matchups/Standings): { players, weeks: [1, 2, ...] }
+    if (Array.isArray(body.weeks)) {
+      const stateResp = await fetch(`${SLEEPER}/state/nfl`)
+      const state = stateResp.ok ? await stateResp.json() : {}
+      let season = Number(state.season || new Date().getFullYear())
+      let currentWeek
+      if (state.season_type === 'regular') currentWeek = Math.max(1, Number(state.week) || 1)
+      else if (state.season_type === 'post') currentWeek = 19
+      else if (state.season_type === 'pre') currentWeek = 0
+      else {
+        // Off-season: the most recent completed season is fully final
+        season -= 1
+        currentWeek = 19
+      }
+      const wanted = [...new Set(body.weeks.map(Number))]
+        .filter((w) => Number.isInteger(w) && w >= 1 && w <= 18 && w <= currentWeek)
+      const [index, statsList] = await Promise.all([
+        getPlayersIndex(),
+        Promise.all(wanted.map((w) => getStats(season, w))),
+      ])
+      const ids = players.map((player) => (player?.name ? resolvePlayerId(player, index) : null))
+      const weeks = {}
+      wanted.forEach((w, i) => {
+        const points = {}
+        players.forEach((player, j) => {
+          if (!player?.name) return
+          const stat = ids[j] ? statsList[i][ids[j]] : null
+          points[player.name] = stat && typeof stat.pts_ppr === 'number' ? stat.pts_ppr : null
+        })
+        weeks[w] = points
+      })
+      res.setHeader('Cache-Control', 's-maxage=30, stale-while-revalidate=60')
+      return res.status(200).json({ season, currentWeek, scoring: 'ppr', weeks })
+    }
+
     let { season, week } = body
     if (!season || !week) {
       const stateResp = await fetch(`${SLEEPER}/state/nfl`)
