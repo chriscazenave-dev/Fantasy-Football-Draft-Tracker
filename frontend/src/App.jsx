@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
-import { Upload, Users, ChevronDown, Check, X, UserCircle, ArrowRightLeft, Edit2, ListOrdered, Search, Shield, Zap, Flame, Star, Crown, Anchor, Target, Hexagon, Play, Pause, RotateCcw, Clock, LogOut, LogIn, Sparkles, Newspaper, ChevronRight } from 'lucide-react'
+import { Upload, Users, ChevronDown, Check, X, UserCircle, ArrowRightLeft, Edit2, ListOrdered, Search, Shield, Zap, Flame, Star, Crown, Anchor, Target, Hexagon, Play, Pause, RotateCcw, Clock, LogOut, LogIn, Sparkles, Newspaper, ChevronRight, Swords, Trophy } from 'lucide-react'
 import Ably from 'ably'
 import FutureDraftPicks from './FutureDraftPicks'
 import DraftHype from './DraftHype'
@@ -19,6 +19,10 @@ import UploadPage from './UploadPage'
 import { generatePicksFromFutureData, filterProspects, pickCpuPlayerSmart, loadStored, saveStored, STORAGE_KEYS, computeTradeSideValue, getTradeVerdict } from './draftLogic'
 import { PLAYER_VALUES } from './playerValuesData'
 import { fetchLeagueState, saveLeagueState } from './leagueState'
+import MatchupsPage from './MatchupsPage'
+import StandingsPage from './StandingsPage'
+import { useSeasonPoints } from './useSeasonPoints'
+import { generateSchedule, getTeamWeek, buildMissingResults, computeStandings, weekStatus } from './matchupLogic'
 
 const INITIAL_TEAMS = [
   { id: 1, name: 'The Evil Empire', owner: 'jmo morgan', icon: Shield, color: 'text-red-500', bg: 'bg-red-50' },
@@ -72,6 +76,7 @@ function App({ session, onLogout, onRequestLogin }) {
   const [mockHistory, setMockHistory] = useState(() => loadStored(STORAGE_KEYS.mockHistory, []))
   const [futurePickData, setFuturePickData] = useState(INITIAL_PICK_DATA)
   const [footnotes, setFootnotes] = useState(INITIAL_FOOTNOTES)
+  const [matchupResults, setMatchupResults] = useState({})
   const [futureTradeFrom, setFutureTradeFrom] = useState(null)
   const [futureTradeTo, setFutureTradeTo] = useState(null)
   const [selectedFuturePicks, setSelectedFuturePicks] = useState([])
@@ -104,6 +109,7 @@ function App({ session, onLogout, onRequestLogin }) {
     }
     if (state.futurePickData) setFuturePickData(state.futurePickData)
     if (state.footnotes) setFootnotes(state.footnotes)
+    if (state.matchupResults) setMatchupResults(state.matchupResults)
   }
 
   const refreshFromServer = () => {
@@ -144,7 +150,7 @@ function App({ session, onLogout, onRequestLogin }) {
       return
     }
     clearTimeout(saveTimerRef.current)
-    const state = { lineups, rosters, prospects, draftedPlayers, draftOrder, futurePickData, footnotes }
+    const state = { lineups, rosters, prospects, draftedPlayers, draftOrder, futurePickData, footnotes, matchupResults }
     saveTimerRef.current = setTimeout(() => {
       saveLeagueState(state)
         .then(({ version }) => {
@@ -153,7 +159,7 @@ function App({ session, onLogout, onRequestLogin }) {
         .catch(() => {})
     }, 800)
     return () => clearTimeout(saveTimerRef.current)
-  }, [isHydrated, isLoggedIn, isMockDraft, lineups, rosters, prospects, draftedPlayers, draftOrder, futurePickData, footnotes])
+  }, [isHydrated, isLoggedIn, isMockDraft, lineups, rosters, prospects, draftedPlayers, draftOrder, futurePickData, footnotes, matchupResults])
 
   // Realtime sync: refetch when another member saves a change
   useEffect(() => {
@@ -649,10 +655,41 @@ function App({ session, onLogout, onRequestLogin }) {
     query: searchQuery,
   })
 
+  const schedule = useMemo(() => generateSchedule(teams.map(t => t.id)), [teams])
+  const { seasonPoints, error: pointsError } = useSeasonPoints({
+    enabled: activeTab === 'matchups' || activeTab === 'standings',
+    rosters,
+    lineups,
+  })
+  const teamWeek = (week, teamId) =>
+    getTeamWeek({ week, teamId, results: matchupResults, lineups, rosters, seasonPoints })
+  const standings = computeStandings(
+    teams.map(t => t.id),
+    schedule,
+    (week, teamId) => teamWeek(week, teamId).total,
+    (week) => !!matchupResults[week] || weekStatus(week, seasonPoints?.currentWeek) === 'final',
+  )
+
+  // Lock each finished week's lineups and scores into shared league state
+  useEffect(() => {
+    if (!isHydrated || !isLoggedIn || isMockDraft) return
+    const added = buildMissingResults({
+      teamIds: teams.map(t => t.id),
+      results: matchupResults,
+      lineups,
+      rosters,
+      seasonPoints,
+    })
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (added) setMatchupResults(prev => ({ ...added, ...prev }))
+  }, [isHydrated, isLoggedIn, isMockDraft, seasonPoints, matchupResults, lineups, rosters, teams])
+
   const tabs = [
     { id: 'home', label: 'Paper', icon: Newspaper },
     { id: 'prospects', label: 'Draft', icon: ListOrdered },
     { id: 'teams', label: 'Rosters', icon: UserCircle },
+    { id: 'matchups', label: 'Matchups', icon: Swords },
+    { id: 'standings', label: 'Standings', icon: Trophy },
     { id: 'trades', label: 'Trades', icon: ArrowRightLeft },
     ...(isAdmin ? [{ id: 'upload', label: 'Data', icon: Upload }] : []),
   ]
@@ -1302,6 +1339,27 @@ function App({ session, onLogout, onRequestLogin }) {
             isAdmin={isAdmin}
             isLoggedIn={isLoggedIn}
             onRequestLogin={onRequestLogin}
+          />
+        )}
+
+        {activeTab === 'matchups' && (
+          <MatchupsPage
+            teams={teams}
+            schedule={schedule}
+            seasonPoints={seasonPoints}
+            pointsError={pointsError}
+            teamWeek={teamWeek}
+            userTeamId={userTeam?.id ?? null}
+          />
+        )}
+
+        {activeTab === 'standings' && (
+          <StandingsPage
+            teams={teams}
+            standings={standings}
+            seasonPoints={seasonPoints}
+            pointsError={pointsError}
+            userTeamId={userTeam?.id ?? null}
           />
         )}
 
