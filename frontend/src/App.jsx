@@ -22,7 +22,7 @@ import { fetchLeagueState, saveLeagueState } from './leagueState'
 import MatchupsPage from './MatchupsPage'
 import StandingsPage from './StandingsPage'
 import { useSeasonPoints } from './useSeasonPoints'
-import { generateSchedule, getTeamWeek, buildMissingResults, computeStandings, weekStatus } from './matchupLogic'
+import { generateSchedule, getTeamWeek, buildMissingResults, computeStandings, weekStatus, resultsForSeason } from './matchupLogic'
 
 const INITIAL_TEAMS = [
   { id: 1, name: 'The Evil Empire', owner: 'jmo morgan', icon: Shield, color: 'text-red-500', bg: 'bg-red-50' },
@@ -661,13 +661,14 @@ function App({ session, onLogout, onRequestLogin }) {
     rosters,
     lineups,
   })
+  const seasonResults = resultsForSeason(matchupResults, seasonPoints?.season)
   const teamWeek = (week, teamId) =>
-    getTeamWeek({ week, teamId, results: matchupResults, lineups, rosters, seasonPoints })
+    getTeamWeek({ week, teamId, results: seasonResults, lineups, rosters, seasonPoints })
   const standings = computeStandings(
     teams.map(t => t.id),
     schedule,
     (week, teamId) => teamWeek(week, teamId).total,
-    (week) => !!matchupResults[week] || weekStatus(week, seasonPoints?.currentWeek) === 'final',
+    (week) => !!seasonResults[week] || weekStatus(week, seasonPoints?.currentWeek) === 'final',
   )
 
   // Lock each finished week's lineups and scores into shared league state
@@ -675,13 +676,16 @@ function App({ session, onLogout, onRequestLogin }) {
     if (!isHydrated || !isLoggedIn || isMockDraft) return
     const added = buildMissingResults({
       teamIds: teams.map(t => t.id),
-      results: matchupResults,
+      results: matchupResults[seasonPoints?.season],
       lineups,
       rosters,
       seasonPoints,
     })
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (added) setMatchupResults(prev => ({ ...added, ...prev }))
+    if (added) {
+      const season = seasonPoints.season
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMatchupResults(prev => ({ ...prev, [season]: { ...added, ...prev[season] } }))
+    }
   }, [isHydrated, isLoggedIn, isMockDraft, seasonPoints, matchupResults, lineups, rosters, teams])
 
   const tabs = [

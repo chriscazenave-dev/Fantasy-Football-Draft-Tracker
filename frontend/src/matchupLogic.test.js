@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generateSchedule, scoreLineup, computeStandings, buildMissingResults, getTeamWeek } from './matchupLogic'
+import { generateSchedule, scoreLineup, computeStandings, buildMissingResults, getTeamWeek, resultsForSeason } from './matchupLogic'
 
 const IDS = [1, 2, 3, 4, 5, 6, 7, 8]
 
@@ -47,6 +47,14 @@ describe('scoring and standings', () => {
     const changed = { ...lineups, 1: { starters: {}, ir: [] } }
     expect(getTeamWeek({ week: 1, teamId: 1, results: added, lineups: changed, rosters, seasonPoints }).total).toBe(10)
     expect(buildMissingResults({ teamIds: [1, 2], results: added, lineups, rosters, seasonPoints })).toBeNull()
+  })
+
+  it('keeps stored results separate per season', () => {
+    const all = { 2026: { 1: { 1: { total: 10 } } } }
+    expect(resultsForSeason(all, 2026)[1][1].total).toBe(10)
+    expect(resultsForSeason(all, 2027)).toEqual({})
+    expect(resultsForSeason(all, undefined)[1][1].total).toBe(10)
+    expect(resultsForSeason({}, undefined)).toEqual({})
   })
 
   it('ranks by record, then points for, counting only final weeks', () => {

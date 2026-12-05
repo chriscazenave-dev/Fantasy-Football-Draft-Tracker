@@ -59,6 +59,13 @@ export function weekStatus(week, currentWeek) {
   return 'upcoming'
 }
 
+// Stored results are keyed by season ({ [season]: { [week]: { [teamId]: teamWeek } } }) so a new
+// season starts clean. Before the season is known, fall back to the latest stored one.
+export function resultsForSeason(allResults, season) {
+  const key = season ?? Math.max(...Object.keys(allResults || {}).map(Number).filter(Number.isFinite))
+  return allResults?.[key] ?? {}
+}
+
 // Stored results win (they freeze the lineup that was played); otherwise score the current lineup.
 export function getTeamWeek({ week, teamId, results, lineups, rosters, seasonPoints }) {
   const stored = results?.[week]?.[teamId]
